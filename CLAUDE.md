@@ -138,7 +138,7 @@ CORS proxy (in ordine di tentativo):
 3. `https://api.allorigins.win/raw?url={encoded_url}`
 4. `https://api.codetabs.com/v1/proxy?quest={encoded_url}`
 
-Il proxy Vercel (`api/proxy.js`) accetta URL Yahoo Finance e `investimenti.bnpparibas.it`.
+Il proxy Vercel (`api/proxy.js`) accetta URL Yahoo Finance, `investimenti.bnpparibas.it` e `www.borsaitaliana.it`.
 
 ### Prezzi certificati BNP Paribas
 URL: `https://investimenti.bnpparibas.it/product-details/{ISIN}/`
@@ -163,11 +163,41 @@ Colonne: Ticker | Strumento | Tipo | Prezzo | Var. Oggi | Perf. | Div./Cedola | 
   Frequenza = intervallo **mediano** tra pagamenti (≤45g mensile, ≤120 trimestrale, ≤240 semestrale, altrimenti annuale).
   Importo annuo = somma ultimi N pagamenti (N = pagamenti/anno). Nessun pagamento negli ultimi 15 mesi → `NO`.
   Fallback: "Forward Dividend & Yield" dalla pagina quote (solo importo, frequenza `?`).
+- Provider elemento (`item.provider`): `yahoo` | `bi` (Borsa Italiana, chiave cache `bi:ISIN`) | `bnp` (certificato). Elementi vecchi senza provider → dedotto.
+- Fonte dividendi (`wlDivSource`): `bi` per elementi BI non certificati e per simboli `.MI` con ISIN noto dal portafoglio; `yahoo` altrimenti; certificati solo manuale.
+  Ricerca BI per ticker inaffidabile (ISP → obbligazioni): l'ISIN si ricava solo da elemento o portafoglio. Cache dividendi: `bi:ISIN` o simbolo Yahoo.
+- Ricerca watchlist: Yahoo + Borsa Italiana in parallelo (`WL_SEARCH`, onclick per indice). ISIN `NLBNPIT*` → pagina BNP.
+- Yield con dividendo in valuta diversa dal prezzo (ETF in USD) → cambio Yahoo `{FROM}{TO}=X`, cache `directa_fx_v1` 24h; senza cambio → `n/c`.
 - `item.divManual = { freq, amount }` vince sempre sull'automatico; ↺ nell'editor torna all'auto. Certificati: solo manuale.
 - Yield = importo annuo / prezzo attuale (lordo, valuta nativa: nessuna conversione).
 - Valuta: `meta.currency` del chart, altrimenti suffisso borsa EU → EUR; ignota → numero senza simbolo.
 - Click su ticker → `openWatchlistModal(key)`: se lo strumento è (stato) in portafoglio apre `openTickerModal`, altrimenti modale watchlist.
 - Testo esterno in HTML → `escHtml()`; argomenti stringa negli `onclick` → `jsAttr()`.
+
+## Libreria Borsa Italiana — `lib/borsaitaliana.js`
+Scraping read-only, nessuna dipendenza, browser (`window.BorsaItaliana`) + Node. Trasporto iniettato:
+`const bi = BorsaItaliana.create({ fetchText: fetchTextProxy })`. Caricata in `index.html` dopo Chart.js; istanza globale `BI`.
+- `search(q, {types})` → `[{ name, isin, mic, type, url }]` (prima pagina risultati, deduplicati)
+- `getQuote(isin, {mic})` → prezzo, var%, ultimo contratto, fase, campi scheda (`fields`), ETF `dividendPolicy`/`fundCurrency`, certificati emittente/barriera/scadenza
+- `getDividends(isin|quote)` → `{ quote, dividends, summary }`; `summary = { freq, annualAmount, currency, lastExDate, next, specialsLastYear }`
+- URL chiave: `scheda.html?code={ISIN}` senza mic → redirect al mercato principale (MTAA / ETFP / SEDX).
+  Dividendi azioni: `/borsa/quotazioni/azioni/elenco-completo-dividendi.html?isin=&mic=` (colonna **Tipo Dividendo**: straordinari esclusi da `annualAmount`).
+  Dividendi ETF: `/borsa/etf/dividendi.html?isin=&mic=ETFP` — importi in **valuta del fondo** (es. USD) mentre il prezzo è in EUR.
+- Certificati: prezzo vuoto senza contratti → fallback "Prezzo di riferimento" (`priceSource`); cedole non presenti in scheda.
+
+## Score Diversificazione (KPI + `openDivScoreModal()`)
+`computeDiversification(positions, pm)` → 0–100, pesi a valore di mercato (fallback costo), N eff. = 1/Σw² (Herfindahl):
+- Posizioni 40% (target N eff. 25): ETF ampio (multi-settore/Globale) = 10 titoli, altri ETF = 5, azioni/certificati = 1
+- Settori 30% (target 8): ETF multi-settore spalmati su 10 settori virtuali
+- Aree 30% (target 5): "Globale" ripartito ~62% USA / 16% Europa / 10% Pacifico / 12% Emergenti
+- Settore/area `Altro` (ticker assente da TMETA) **escluso** dal calcolo e dichiarato; avviso se > 20%
+- Avvisi: singolo titolo > 10%, settore > 30%, Italia > 40%, certificati > 25%
+Ricalcolato a ogni `renderTable(pm)`.
+
+## Etichette grafici (plugin inline, nessuna dipendenza)
+- `stackTotalsPlugin` (yearlyChart): lordo sopra ogni colonna + "netto" sotto; serve `grace` sull'asse y
+- `arcLabelsPlugin` (incPieChart): importo + % sugli spicchi ≥ 6%, totale al centro
+- `yearlyChart` mostra importi **lordi** (`div_g`/`etf_g`/`coup_g`); il netto è in tooltip/etichetta
 
 ## Fiscalità italiana (risparmio amministrato)
 - Minusvalenze compensabili entro **4 anni** (FIFO per anno)
