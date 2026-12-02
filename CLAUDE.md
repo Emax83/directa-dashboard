@@ -163,6 +163,11 @@ Colonne: Ticker | Strumento | Tipo | Prezzo | Var. Oggi | Perf. | Div./Cedola | 
   Frequenza = intervallo **mediano** tra pagamenti (≤45g mensile, ≤120 trimestrale, ≤240 semestrale, altrimenti annuale).
   Importo annuo = somma ultimi N pagamenti (N = pagamenti/anno). Nessun pagamento negli ultimi 15 mesi → `NO`.
   Fallback: "Forward Dividend & Yield" dalla pagina quote (solo importo, frequenza `?`).
+- Provider elemento (`item.provider`): `yahoo` | `bi` (Borsa Italiana, chiave cache `bi:ISIN`) | `bnp` (certificato). Elementi vecchi senza provider → dedotto.
+- Fonte dividendi (`wlDivSource`): `bi` per elementi BI non certificati e per simboli `.MI` con ISIN noto dal portafoglio; `yahoo` altrimenti; certificati solo manuale.
+  Ricerca BI per ticker inaffidabile (ISP → obbligazioni): l'ISIN si ricava solo da elemento o portafoglio. Cache dividendi: `bi:ISIN` o simbolo Yahoo.
+- Ricerca watchlist: Yahoo + Borsa Italiana in parallelo (`WL_SEARCH`, onclick per indice). ISIN `NLBNPIT*` → pagina BNP.
+- Yield con dividendo in valuta diversa dal prezzo (ETF in USD) → cambio Yahoo `{FROM}{TO}=X`, cache `directa_fx_v1` 24h; senza cambio → `n/c`.
 - `item.divManual = { freq, amount }` vince sempre sull'automatico; ↺ nell'editor torna all'auto. Certificati: solo manuale.
 - Yield = importo annuo / prezzo attuale (lordo, valuta nativa: nessuna conversione).
 - Valuta: `meta.currency` del chart, altrimenti suffisso borsa EU → EUR; ignota → numero senza simbolo.
@@ -171,7 +176,7 @@ Colonne: Ticker | Strumento | Tipo | Prezzo | Var. Oggi | Perf. | Div./Cedola | 
 
 ## Libreria Borsa Italiana — `lib/borsaitaliana.js`
 Scraping read-only, nessuna dipendenza, browser (`window.BorsaItaliana`) + Node. Trasporto iniettato:
-`const bi = BorsaItaliana.create({ fetchText: fetchTextProxy })`. **Non ancora integrata in `index.html`.**
+`const bi = BorsaItaliana.create({ fetchText: fetchTextProxy })`. Caricata in `index.html` dopo Chart.js; istanza globale `BI`.
 - `search(q, {types})` → `[{ name, isin, mic, type, url }]` (prima pagina risultati, deduplicati)
 - `getQuote(isin, {mic})` → prezzo, var%, ultimo contratto, fase, campi scheda (`fields`), ETF `dividendPolicy`/`fundCurrency`, certificati emittente/barriera/scadenza
 - `getDividends(isin|quote)` → `{ quote, dividends, summary }`; `summary = { freq, annualAmount, currency, lastExDate, next, specialsLastYear }`
