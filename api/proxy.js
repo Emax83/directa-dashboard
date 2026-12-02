@@ -1,5 +1,5 @@
 // Vercel serverless proxy for financial data scraping (uso personale).
-// Allowed: Yahoo Finance + BNP Paribas Investimenti
+// Allowed: Yahoo Finance + BNP Paribas Investimenti + Borsa Italiana
 // Usage: /api/proxy?url=https%3A%2F%2Ffinance.yahoo.com%2Fquote%2FBAMI.MI%2F
 //
 // Protezione: accetta solo richieste che il browser dichiara same-origin e
@@ -12,6 +12,7 @@ const ALLOWED_HOSTS = new Set([
   'query1.finance.yahoo.com',
   'query2.finance.yahoo.com',
   'investimenti.bnpparibas.it',
+  'www.borsaitaliana.it',
 ]);
 
 const MAX_BYTES = 2 * 1024 * 1024; // 2 MB

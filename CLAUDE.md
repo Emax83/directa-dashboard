@@ -138,7 +138,7 @@ CORS proxy (in ordine di tentativo):
 3. `https://api.allorigins.win/raw?url={encoded_url}`
 4. `https://api.codetabs.com/v1/proxy?quest={encoded_url}`
 
-Il proxy Vercel (`api/proxy.js`) accetta URL Yahoo Finance e `investimenti.bnpparibas.it`.
+Il proxy Vercel (`api/proxy.js`) accetta URL Yahoo Finance, `investimenti.bnpparibas.it` e `www.borsaitaliana.it`.
 
 ### Prezzi certificati BNP Paribas
 URL: `https://investimenti.bnpparibas.it/product-details/{ISIN}/`
@@ -168,6 +168,17 @@ Colonne: Ticker | Strumento | Tipo | Prezzo | Var. Oggi | Perf. | Div./Cedola | 
 - Valuta: `meta.currency` del chart, altrimenti suffisso borsa EU → EUR; ignota → numero senza simbolo.
 - Click su ticker → `openWatchlistModal(key)`: se lo strumento è (stato) in portafoglio apre `openTickerModal`, altrimenti modale watchlist.
 - Testo esterno in HTML → `escHtml()`; argomenti stringa negli `onclick` → `jsAttr()`.
+
+## Libreria Borsa Italiana — `lib/borsaitaliana.js`
+Scraping read-only, nessuna dipendenza, browser (`window.BorsaItaliana`) + Node. Trasporto iniettato:
+`const bi = BorsaItaliana.create({ fetchText: fetchTextProxy })`. **Non ancora integrata in `index.html`.**
+- `search(q, {types})` → `[{ name, isin, mic, type, url }]` (prima pagina risultati, deduplicati)
+- `getQuote(isin, {mic})` → prezzo, var%, ultimo contratto, fase, campi scheda (`fields`), ETF `dividendPolicy`/`fundCurrency`, certificati emittente/barriera/scadenza
+- `getDividends(isin|quote)` → `{ quote, dividends, summary }`; `summary = { freq, annualAmount, currency, lastExDate, next, specialsLastYear }`
+- URL chiave: `scheda.html?code={ISIN}` senza mic → redirect al mercato principale (MTAA / ETFP / SEDX).
+  Dividendi azioni: `/borsa/quotazioni/azioni/elenco-completo-dividendi.html?isin=&mic=` (colonna **Tipo Dividendo**: straordinari esclusi da `annualAmount`).
+  Dividendi ETF: `/borsa/etf/dividendi.html?isin=&mic=ETFP` — importi in **valuta del fondo** (es. USD) mentre il prezzo è in EUR.
+- Certificati: prezzo vuoto senza contratti → fallback "Prezzo di riferimento" (`priceSource`); cedole non presenti in scheda.
 
 ## Fiscalità italiana (risparmio amministrato)
 - Minusvalenze compensabili entro **4 anni** (FIFO per anno)
