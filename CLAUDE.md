@@ -69,8 +69,10 @@ Calcola posizioni con metodo FIFO del prezzo medio.
 | `directa_rows_v1` | movimenti serializzati (date come ISO string) |
 | `directa_meta_v1` | `{ savedAt, maxDate, rowCount }` |
 | `directa_prices_v1` | `{ yahooSym: { regularMarketPrice, regularMarketChange, regularMarketChangePercent, fetchedAt } }` |
+| `directa_watchlist_v1` | array watchlist `{ yahoo, isin, name, type, exchange, addedAt, priceAtAdd, divManual? }` |
+| `directa_divs_v1` | dividendi auto per simbolo Yahoo `{ freq, amount, currency, lastDate, count, src, fetchedAt }` (TTL 7 giorni) |
 
-Pulsante "Cancella dati" → svuota tutti e tre.
+Pulsante "Cancella dati" → svuota i dati dei movimenti; watchlist e dividendi restano.
 
 ---
 
@@ -154,6 +156,18 @@ Formato numeri: italiano (virgola decimale, punto migliaia) → `parseIT = s => 
 Il campo `percentChange` potrebbe non essere presente — il fallback è `null`.
 
 ---
+
+## Watchlist — dividendi/cedole
+Colonne: Ticker | Strumento | Tipo | Prezzo | Var. Oggi | Perf. | Div./Cedola | Div. annuo | Yield | P.Aggiunto | Aggiunto il | Agg. | ✕ (**13**, `WL_COLS`).
+- `fetchDividendInfo(sym)`: chart API `query1.finance.yahoo.com/v8/finance/chart/{sym}?range=2y&interval=1d&events=div`.
+  Frequenza = intervallo **mediano** tra pagamenti (≤45g mensile, ≤120 trimestrale, ≤240 semestrale, altrimenti annuale).
+  Importo annuo = somma ultimi N pagamenti (N = pagamenti/anno). Nessun pagamento negli ultimi 15 mesi → `NO`.
+  Fallback: "Forward Dividend & Yield" dalla pagina quote (solo importo, frequenza `?`).
+- `item.divManual = { freq, amount }` vince sempre sull'automatico; ↺ nell'editor torna all'auto. Certificati: solo manuale.
+- Yield = importo annuo / prezzo attuale (lordo, valuta nativa: nessuna conversione).
+- Valuta: `meta.currency` del chart, altrimenti suffisso borsa EU → EUR; ignota → numero senza simbolo.
+- Click su ticker → `openWatchlistModal(key)`: se lo strumento è (stato) in portafoglio apre `openTickerModal`, altrimenti modale watchlist.
+- Testo esterno in HTML → `escHtml()`; argomenti stringa negli `onclick` → `jsAttr()`.
 
 ## Fiscalità italiana (risparmio amministrato)
 - Minusvalenze compensabili entro **4 anni** (FIFO per anno)
