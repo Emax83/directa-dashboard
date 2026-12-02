@@ -441,6 +441,11 @@ a.ticker-badge:hover{background:#2b6cb0;color:#fff}
       <div class="value" style="font-size:1.5rem;line-height:1.1">🧮</div>
       <div class="sub" style="color:#4299e1">Pianifica acquisti</div>
     </div>
+    <div class="kpi kpi-calc" onclick="openDivScoreModal()" title="Dettaglio score diversificazione" style="text-align:left">
+      <div class="label">Score Diversificazione</div>
+      <div class="value" id="kpiDivScore">—</div>
+      <div class="sub" id="kpiDivScoreSub">—</div>
+    </div>
   </div>
 
   <!-- DYNAMIC PROGRESSIVE CHARTS -->
@@ -487,7 +492,7 @@ a.ticker-badge:hover{background:#2b6cb0;color:#fff}
   <!-- YEARLY STACKED + PIE -->
   <div class="charts-2">
     <div class="card">
-      <h3 class="section-title">Reddito Annuo per Fonte — Netto (€)</h3>
+      <h3 class="section-title">Reddito Annuo per Fonte — Lordo (€)</h3>
       <div class="chart-wrap" style="height:210px"><canvas id="yearlyChart"></canvas></div>
     </div>
     <div class="card">
@@ -1468,6 +1473,70 @@ function renderPieCharts(positions) {
 // INCOME CHARTS
 // ════════════════════════════════════════════════
 const staticCharts = {};
+const fmtEur0 = v => '€' + Math.round(v).toLocaleString('it-IT');
+
+// Plugin inline: totale sopra ogni colonna di un bar chart impilato.
+// options.plugins.stackTotals = { sub: i => 'testo seconda riga' | null }
+const stackTotalsPlugin = {
+  id: 'stackTotals',
+  afterDatasetsDraw(chart, _args, opts) {
+    const { ctx } = chart;
+    const metas = chart.data.datasets.map((_, i) => chart.getDatasetMeta(i)).filter(m => !m.hidden);
+    if (!metas.length) return;
+    ctx.save();
+    ctx.textAlign = 'center';
+    chart.data.labels.forEach((_, i) => {
+      const tot = metas.reduce((s, m) => s + (+chart.data.datasets[m.index].data[i] || 0), 0);
+      if (!(tot > 0)) return;
+      const top = Math.min(...metas.map(m => m.data[i]?.y ?? Infinity));
+      const x = metas[0].data[i].x;
+      const sub = opts.sub ? opts.sub(i) : null;
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '700 10px system-ui, sans-serif';
+      ctx.fillText(fmtEur0(tot), x, top - (sub ? 14 : 4));
+      if (sub) { ctx.fillStyle = '#718096'; ctx.font = '9px system-ui, sans-serif'; ctx.fillText(sub, x, top - 4); }
+    });
+    ctx.restore();
+  },
+};
+
+// Plugin inline: importo + % su ogni spicchio (se abbastanza grande) e totale al centro.
+// options.plugins.arcLabels = { center: 'etichetta sotto il totale' }
+const arcLabelsPlugin = {
+  id: 'arcLabels',
+  afterDatasetsDraw(chart, _args, opts) {
+    const { ctx } = chart;
+    const meta = chart.getDatasetMeta(0);
+    const data = chart.data.datasets[0].data;
+    const tot  = data.reduce((s, v, i) => s + (chart.getDataVisibility(i) ? +v || 0 : 0), 0);
+    if (!(tot > 0)) return;
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = 3;
+    meta.data.forEach((arc, i) => {
+      if (!chart.getDataVisibility(i)) return;
+      const share = data[i] / tot;
+      if (share < 0.06) return;                      // spicchio troppo sottile: resta il tooltip
+      const { x, y } = arc.tooltipPosition();
+      ctx.fillStyle = '#fff';
+      ctx.font = '700 11px system-ui, sans-serif';
+      ctx.fillText(fmtEur0(data[i]), x, y - 6);
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.fillText((share * 100).toFixed(1).replace('.', ',') + '%', x, y + 7);
+    });
+    ctx.shadowBlur = 0;
+    const c = meta.data[0];
+    if (c) {
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '700 15px system-ui, sans-serif';
+      ctx.fillText(fmtEur0(tot), c.x, c.y - (opts.center ? 7 : 0));
+      if (opts.center) { ctx.fillStyle = '#718096'; ctx.font = '10px system-ui, sans-serif'; ctx.fillText(opts.center, c.x, c.y + 10); }
+    }
+    ctx.restore();
+  },
+};
+
 function renderIncomeCharts(monthly, yearly) {
   const bo = {responsive:true,maintainAspectRatio:false,
     plugins:{legend:{labels:{color:C.text,font:{size:10}}}},
@@ -1493,8 +1562,13 @@ function renderIncomeCharts(monthly, yearly) {
       {label:'Dividendi',data:yearly.map(y=>+y.div_g.toFixed(2)),backgroundColor:C.blue,stack:'s'},
       {label:'ETF',data:yearly.map(y=>+y.etf_g.toFixed(2)),backgroundColor:C.green,stack:'s'},
       {label:'Cedole',data:yearly.map(y=>+y.coup_g.toFixed(2)),backgroundColor:C.purple,stack:'s'}]},
-    options:{...bo,plugins:{legend:{labels:{color:C.text,font:{size:10}}},tooltip:{callbacks:{label:ctx=>` €${ctx.raw.toFixed(2)}`}}},
-      scales:{x:{stacked:true,ticks:{color:C.text},grid:{color:C.grid}},y:{stacked:true,ticks:{color:C.text,callback:v=>'€'+v},grid:{color:C.grid}}}}});
+    plugins:[stackTotalsPlugin],
+    options:{...bo,layout:{padding:{top:24}},
+      plugins:{legend:{labels:{color:C.text,font:{size:10}}},
+        tooltip:{callbacks:{label:ctx=>` ${ctx.dataset.label}: €${ctx.raw.toFixed(2)}`,
+          footer:items=>{const y=yearly[items[0].dataIndex];const g=y.div_g+y.etf_g+y.coup_g;return `Lordo €${g.toFixed(2)} · Netto €${y.net.toFixed(2)}`;}}},
+        stackTotals:{sub:i=>'netto '+fmtEur0(yearly[i].net)}},
+      scales:{x:{stacked:true,ticks:{color:C.text},grid:{color:C.grid}},y:{stacked:true,grace:'22%',ticks:{color:C.text,callback:v=>'€'+v},grid:{color:C.grid}}}}});
 
   // Income pie
   const totDiv  = yearly.reduce((s,y)=>s+y.div_g,0);
@@ -1507,9 +1581,11 @@ function renderIncomeCharts(monthly, yearly) {
   if (staticCharts.incPie) staticCharts.incPie.destroy();
   staticCharts.incPie = new Chart(document.getElementById('incPieChart'),{type:'doughnut',
     data:{labels:pLab,datasets:[{data:pVal,backgroundColor:pCol,borderWidth:2,borderColor:'#1a1d2e'}]},
-    options:{responsive:true,maintainAspectRatio:false,cutout:'60%',
+    plugins:[arcLabelsPlugin],
+    options:{responsive:true,maintainAspectRatio:false,cutout:'55%',
       plugins:{legend:{position:'bottom',labels:{color:C.text,font:{size:11},padding:12}},
-               tooltip:{callbacks:{label:ctx=>` €${ctx.raw.toFixed(2)}`}}}}});
+               arcLabels:{center:'lordo totale'},
+               tooltip:{callbacks:{label:ctx=>{const t=ctx.dataset.data.reduce((a,b)=>a+b,0);return ` €${ctx.raw.toFixed(2)} (${(ctx.raw/t*100).toFixed(1)}%)`;}}}}}});
 
   // Costs bar
   const totComm  = yearly.reduce((s,y)=>s+y.comm,0);
@@ -2013,6 +2089,131 @@ function renderTable(pm) {
   const plPctEl = document.getElementById('kpiPLpct');
   plPctEl.textContent = (tpp>=0?'+':'')+fmt(tpp)+'%';
   plPctEl.className = 'value '+(tpp>=0?'green':'red');
+  renderDivScore(pm);
+}
+
+// ════════════════════════════════════════════════
+// SCORE DIVERSIFICAZIONE (euristico, 0–100)
+// ════════════════════════════════════════════════
+// Pesi a valore di mercato (fallback costo). Tre componenti basate sul numero effettivo
+// N_eff = 1 / Σ w² (indice di Herfindahl):
+//   Posizioni 40% — un ETF ampio conta come più titoli (look-through approssimato)
+//   Settori   30% — ETF multi-settore distribuiti su 10 settori virtuali
+//   Geografia 30% — "Globale" scomposto con pesi approssimati MSCI ACWI (non in parti uguali)
+const DIVSCORE_GLOBAL_GEO = { USA: 0.62, Europa: 0.16, 'Giappone/Pacifico': 0.10, 'Mercati Emergenti': 0.12 };
+const DIVSCORE_TARGET = { pos: 25, sec: 8, geo: 5 };   // N_eff oltre il quale la componente vale 100
+
+function computeDiversification(positions, pm) {
+  const items = positions.map(p => {
+    const q  = p.yahoo ? pm?.[p.yahoo] : (p.isin ? pm?.[p.isin] : null);
+    const lp = q?.regularMarketPrice ?? null;
+    return { p, v: lp != null ? lp * p.shares : p.totalCost };
+  }).filter(x => x.v > 0);
+  const tot = items.reduce((s, x) => s + x.v, 0);
+  if (!items.length || !(tot > 0)) return null;
+
+  const isBroadSec = s => /multi|divers|global|world|obblig/i.test(s || '');
+  const isGlobal   = g => /global|mondo|world/i.test(g || '');
+  const add = (m, k, w) => { m[k] = (m[k] || 0) + w; };
+  // N eff. sui soli pesi classificati, rinormalizzati ("Altro" = metadati mancanti, non un settore)
+  const neff = m => { const t = Object.values(m).reduce((s, w) => s + w, 0); return t > 0 ? 1 / Object.values(m).reduce((s, w) => s + (w / t) ** 2, 0) : 1; };
+  const isUnknown = v => !v || v === 'Altro';
+  let unSec = 0, unGeo = 0;
+  const sub  = (n, target) => Math.max(0, Math.min(1, (n - 1) / (target - 1)));
+
+  let hhiPos = 0;
+  const sec = {}, geo = {}, byType = {};
+  for (const { p, v } of items) {
+    const w = v / tot;
+    // look-through: ETF ampio ≈ 10 titoli, ETF settoriale/paese ≈ 5, azioni e certificati = 1
+    const k = p.type === 'ETF' ? (isBroadSec(p.sector) || isGlobal(p.geo) ? 10 : 5) : 1;
+    hhiPos += w * w / k;
+    if (isUnknown(p.sector)) unSec += w;
+    else if (p.type === 'ETF' && /multi|divers/i.test(p.sector)) for (let i = 0; i < 10; i++) add(sec, 'ETF-mix-' + i, w / 10);
+    else add(sec, p.sector, w);
+    if (isUnknown(p.geo)) unGeo += w;
+    else if (isGlobal(p.geo)) for (const [g, gw] of Object.entries(DIVSCORE_GLOBAL_GEO)) add(geo, g, w * gw);
+    else add(geo, p.geo, w);
+    add(byType, p.type || 'Altro', w);
+  }
+  const nPos = 1 / hhiPos, nSec = neff(sec), nGeo = neff(geo);
+  const sPos = sub(nPos, DIVSCORE_TARGET.pos), sSec = sub(nSec, DIVSCORE_TARGET.sec), sGeo = sub(nGeo, DIVSCORE_TARGET.geo);
+  const score = Math.round(100 * (0.4 * sPos + 0.3 * sSec + 0.3 * sGeo));
+
+  // Concentrazioni da segnalare (settori/aree senza le quote "virtuali" degli ETF)
+  const top = items.map(x => ({ t: x.p.ticker, d: x.p.desc, type: x.p.type, w: x.v / tot })).sort((a, b) => b.w - a.w);
+  const realSec = Object.entries(sec).filter(([k]) => !k.startsWith('ETF-mix-')).sort((a, b) => b[1] - a[1]);
+  const geoSorted = Object.entries(geo).sort((a, b) => b[1] - a[1]);
+  const warn = [];
+  const pc = w => (w * 100).toFixed(1).replace('.', ',') + '%';
+  const stockTop = top.find(x => x.type !== 'ETF');
+  if (stockTop && stockTop.w > 0.10) warn.push(`${stockTop.t} pesa il ${pc(stockTop.w)}: oltre il 10% su un singolo titolo`);
+  if (realSec[0] && realSec[0][1] > 0.30) warn.push(`Settore ${realSec[0][0]} al ${pc(realSec[0][1])}`);
+  if ((geo['Italia'] || 0) > 0.40) warn.push(`Italia al ${pc(geo['Italia'])}: home bias marcato`);
+  if ((byType['Certif.'] || 0) > 0.25) warn.push(`Certificati al ${pc(byType['Certif.'])}: rischio emittente e sottostanti concentrati (worst-of)`);
+
+  if (Math.max(unSec, unGeo) > 0.2) warn.push(`${pc(Math.max(unSec, unGeo))} del portafoglio senza settore/area in TMETA: score settori/aree meno affidabile`);
+  return { unSec, unGeo, score, sPos, sSec, sGeo, nPos, nSec, nGeo, top, realSec, geo: geoSorted, byType, warn, n: items.length };
+}
+
+function divScoreGrade(sc) {
+  return sc >= 75 ? { l: 'Ottima',   c: '#68d391' }
+       : sc >= 55 ? { l: 'Buona',    c: '#4fd1c5' }
+       : sc >= 35 ? { l: 'Moderata', c: '#f6ad55' }
+       :            { l: 'Bassa',    c: '#fc8181' };
+}
+
+function renderDivScore(pm) {
+  const vEl = document.getElementById('kpiDivScore'), sEl = document.getElementById('kpiDivScoreSub');
+  if (!vEl) return;
+  const d = computeDiversification(G.positions || [], pm || G._lastPm || {});
+  G._divScore = d;
+  if (!d) { vEl.textContent = '—'; sEl.textContent = 'Nessuna posizione'; return; }
+  const gr = divScoreGrade(d.score);
+  vEl.innerHTML = `<span style="color:${gr.c}">${d.score}</span><span style="font-size:.75rem;color:#4a5568">/100</span>`;
+  sEl.innerHTML = `<span style="color:${gr.c}">${gr.l}</span> · ${d.warn.length ? '⚠ ' + d.warn.length + ' avvisi' : 'nessun avviso'}`;
+}
+
+function openDivScoreModal() {
+  const d = G._divScore;
+  if (!d) return;
+  const gr  = divScoreGrade(d.score);
+  const pct = w => (w * 100).toFixed(1).replace('.', ',') + '%';
+  const bar = (lbl, s, n, target, weight) => `
+    <div style="margin-bottom:9px">
+      <div style="display:flex;justify-content:space-between;font-size:.75rem;margin-bottom:3px">
+        <span style="color:#a0aec0">${lbl} <span style="color:#4a5568">(peso ${weight})</span></span>
+        <span style="color:#e2e8f0">${Math.round(s*100)}/100 <span style="color:#4a5568">· N eff. ${fmt(n,1)} / ${target}</span></span>
+      </div>
+      <div style="height:6px;background:#2d3748;border-radius:3px;overflow:hidden"><div style="height:100%;width:${Math.round(s*100)}%;background:${divScoreGrade(s*100).c}"></div></div>
+    </div>`;
+  const list = (title, rows) => `<div style="background:#0f1117;border:1px solid #2d3748;border-radius:8px;padding:10px 12px;flex:1;min-width:180px">
+      <div style="font-size:.68rem;color:#4a5568;text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px">${title}</div>
+      ${rows.map(([k, w]) => `<div class="ticker-inc-row"><span style="color:#a0aec0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(k)}</span><span style="color:#e2e8f0">${pct(w)}</span></div>`).join('')}
+    </div>`;
+
+  document.getElementById('tickerModalContent').innerHTML = `
+    <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:14px;flex-wrap:wrap">
+      <div style="font-size:2rem;font-weight:800;color:${gr.c}">${d.score}<span style="font-size:1rem;color:#4a5568">/100</span></div>
+      <div><div style="font-weight:700;color:#e2e8f0">Score Diversificazione · ${gr.l}</div>
+      <div style="font-size:.72rem;color:#718096">${d.n} posizioni aperte, pesate a valore di mercato${d.unSec + d.unGeo > 0 ? ` · non classificato: settore ${pct(d.unSec)}, area ${pct(d.unGeo)} (escluso dal calcolo)` : ''}</div></div>
+    </div>
+    ${bar('Posizioni', d.sPos, d.nPos, DIVSCORE_TARGET.pos, '40%')}
+    ${bar('Settori', d.sSec, d.nSec, DIVSCORE_TARGET.sec, '30%')}
+    ${bar('Aree geografiche', d.sGeo, d.nGeo, DIVSCORE_TARGET.geo, '30%')}
+    ${d.warn.length ? `<div style="background:#2d1f10;border:1px solid #744210;border-radius:8px;padding:9px 12px;margin:12px 0;font-size:.78rem;color:#f6ad55">${d.warn.map(w => '⚠ ' + escHtml(w)).join('<br>')}</div>` : ''}
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0">
+      ${list('Prime 5 posizioni', d.top.slice(0, 5).map(x => [x.t + (x.type ? ' · ' + x.type : ''), x.w]))}
+      ${list('Settori (esclusi ETF multi-settore)', d.realSec.slice(0, 5))}
+      ${list('Aree (Globale scomposto)', d.geo.slice(0, 5))}
+    </div>
+    <div style="font-size:.68rem;color:#4a5568;line-height:1.5">
+      Metodo euristico: N eff. = 1/Σpeso² (Herfindahl). Un ETF ampio conta come ~10 titoli, uno settoriale/paese come ~5;
+      i certificati contano come 1 (worst-of su pochi sottostanti). "Globale" è ripartito ~62% USA, 16% Europa, 10% Pacifico, 12% Emergenti.
+      Non considera correlazioni né sovrapposizioni tra ETF.
+    </div>`;
+  document.getElementById('tickerModal').style.display = 'flex';
+  document.body.style.overflow = 'hidden';
 }
 
 function filterLiveTable(q) {

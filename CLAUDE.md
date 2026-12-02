@@ -185,6 +185,20 @@ Scraping read-only, nessuna dipendenza, browser (`window.BorsaItaliana`) + Node.
   Dividendi ETF: `/borsa/etf/dividendi.html?isin=&mic=ETFP` — importi in **valuta del fondo** (es. USD) mentre il prezzo è in EUR.
 - Certificati: prezzo vuoto senza contratti → fallback "Prezzo di riferimento" (`priceSource`); cedole non presenti in scheda.
 
+## Score Diversificazione (KPI + `openDivScoreModal()`)
+`computeDiversification(positions, pm)` → 0–100, pesi a valore di mercato (fallback costo), N eff. = 1/Σw² (Herfindahl):
+- Posizioni 40% (target N eff. 25): ETF ampio (multi-settore/Globale) = 10 titoli, altri ETF = 5, azioni/certificati = 1
+- Settori 30% (target 8): ETF multi-settore spalmati su 10 settori virtuali
+- Aree 30% (target 5): "Globale" ripartito ~62% USA / 16% Europa / 10% Pacifico / 12% Emergenti
+- Settore/area `Altro` (ticker assente da TMETA) **escluso** dal calcolo e dichiarato; avviso se > 20%
+- Avvisi: singolo titolo > 10%, settore > 30%, Italia > 40%, certificati > 25%
+Ricalcolato a ogni `renderTable(pm)`.
+
+## Etichette grafici (plugin inline, nessuna dipendenza)
+- `stackTotalsPlugin` (yearlyChart): lordo sopra ogni colonna + "netto" sotto; serve `grace` sull'asse y
+- `arcLabelsPlugin` (incPieChart): importo + % sugli spicchi ≥ 6%, totale al centro
+- `yearlyChart` mostra importi **lordi** (`div_g`/`etf_g`/`coup_g`); il netto è in tooltip/etichetta
+
 ## Fiscalità italiana (risparmio amministrato)
 - Minusvalenze compensabili entro **4 anni** (FIFO per anno)
 - **Cedole certificati** = redditi diversi → compensano le minusvalenze
