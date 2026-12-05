@@ -1733,6 +1733,11 @@ function savePriceCache(cache) {
   try { localStorage.setItem(PRICE_CACHE_KEY, JSON.stringify(cache)); }
   catch(e) {}
 }
+// Scrive UNA voce rileggendo la cache: portafoglio e watchlist aggiornano in parallelo e
+// salvare una copia intera tenuta in memoria cancellerebbe i prezzi scritti dall'altro.
+function savePriceEntry(key, q) {
+  const c = loadPriceCache(); c[key] = q; savePriceCache(c);
+}
 function isPriceFresh(entry) {
   if (!entry?.fetchedAt) return false;
   const d = new Date(entry.fetchedAt);
@@ -1907,7 +1912,7 @@ async function fetchPrices(forceRefresh = false) {
   // ── Yahoo Finance ──────────────────────────────────────────
   for (const pos of toFetchYahoo) {
     const q = await scrapeSinglePrice(pos.yahoo);
-    if (q) { pm[pos.yahoo] = q; cache[pos.yahoo] = q; patchRowPrice(pos.ticker, q); savePriceCache(cache); }
+    if (q) { pm[pos.yahoo] = q; cache[pos.yahoo] = q; patchRowPrice(pos.ticker, q); savePriceEntry(pos.yahoo, q); }
     done++;
     document.getElementById('liveStatus').textContent = `Aggiornamento (${done}/${total})…`;
     if (done < total) await new Promise(r => setTimeout(r, 500));
@@ -1916,7 +1921,7 @@ async function fetchPrices(forceRefresh = false) {
   // ── BNP Paribas ────────────────────────────────────────────
   for (const pos of toFetchBNP) {
     const q = await scrapeBNPPrice(pos.isin);
-    if (q) { pm[pos.isin] = q; cache[pos.isin] = q; patchRowPrice(pos.ticker, q); savePriceCache(cache); }
+    if (q) { pm[pos.isin] = q; cache[pos.isin] = q; patchRowPrice(pos.ticker, q); savePriceEntry(pos.isin, q); }
     done++;
     document.getElementById('liveStatus').textContent = `Aggiornamento (${done}/${total})…`;
     if (done < total) await new Promise(r => setTimeout(r, 500));
@@ -2809,7 +2814,7 @@ async function fetchItemPrice(item) {
         regularMarketPrice: q.price,
         regularMarketChange: null,
         regularMarketChangePercent: q.changePct,
-        priceSource: q.priceSource, lastTrade: q.lastTrade, phase: q.phase,
+        priceSource: q.priceSource, lastTrade: q.lastTrade, phase: q.phase, biTicker: q.ticker,
         fetchedAt: new Date().toISOString(),
       };
     } catch(e) { return null; }
@@ -2896,9 +2901,12 @@ async function refreshDividends(list, force = false) {
     // Borsa Italiana non raggiungibile → ripiego su Yahoo se c'è un simbolo (stessa chiave: è il dato di quel titolo)
     if (!info && it.yahoo) info = await fetchDividendInfo(it.yahoo);
     // Se il fetch fallisce teniamo il dato precedente; altrimenti segniamo il tentativo per non riprovare a ogni load
-    if (info) cache[k] = info;
-    else if (!cache[k]) cache[k] = { freq: null, amount: null, src: 'fail', fetchedAt: new Date().toISOString() };
-    saveDivCache(cache);
+    // Scrittura per voce su cache riletta (refresh dividendi possono girare in parallelo: avvio + aggiunta)
+    const fresh = loadDivCache();
+    if (info) fresh[k] = info;
+    else if (!fresh[k]) fresh[k] = { freq: null, amount: null, src: 'fail', fetchedAt: new Date().toISOString() };
+    saveDivCache(fresh);
+    cache[k] = fresh[k];
     if (i < todo.length - 1) await new Promise(r => setTimeout(r, 500));
   }
   // Cambi necessari per lo yield (dividendo in valuta diversa dal prezzo)
@@ -3036,7 +3044,7 @@ async function addToWatchlistBI(r) {
   try {
     const q = await BI.getQuote(r.isin, { mic: r.mic });
     Object.assign(item, {
-      name: q.name || r.name, segment: q.segment, mic: q.mic, exchange: q.mic,
+      name: q.name || r.name, ticker: q.ticker, segment: q.segment, mic: q.mic, exchange: q.mic,
       biInfo: { dividendPolicy: q.dividendPolicy, fundCurrency: q.fundCurrency, issuer: q.issuer,
                 underlying: q.underlying, barrierPct: q.barrierPct, maturity: q.maturity, url: q.url },
     });
@@ -3049,10 +3057,10 @@ async function wlAddItem(item) {
   const key  = wlKey(item);
   const res  = document.getElementById('wlResults');
   if (list.find(x => wlKey(x) === key)) {
-    res.innerHTML = `<div class="wl-results"><div class="wl-result-item" style="color:#f6ad55">${escHtml(item.yahoo || item.isin)} è già in watchlist.</div></div>`;
+    res.innerHTML = `<div class="wl-results"><div class="wl-result-item" style="color:#f6ad55">${escHtml(item.yahoo || item.ticker || item.isin)} è già in watchlist.</div></div>`;
     return;
   }
-  res.innerHTML = `<div class="wl-results"><div class="wl-result-item" style="color:#718096">Recupero prezzo per ${escHtml(item.yahoo || item.isin)}…</div></div>`;
+  res.innerHTML = `<div class="wl-results"><div class="wl-result-item" style="color:#718096">Recupero prezzo per ${escHtml(item.yahoo || item.ticker || item.isin)}…</div></div>`;
 
   const q = await fetchItemPrice(item);
   item.addedAt    = new Date().toISOString();
@@ -3060,7 +3068,7 @@ async function wlAddItem(item) {
   list.push(item);
   saveWatchlist(list);
 
-  if (q) { const c = loadPriceCache(); c[key] = q; savePriceCache(c); }
+  if (q) savePriceEntry(key, q);
 
   res.innerHTML = '';
   document.getElementById('wlInput').value = '';
@@ -3102,7 +3110,11 @@ async function _fetchWatchlistPrices(list, forceRefresh) {
     if (stEl) stEl.textContent = `${i+1}/${toFetch.length} ${label}…`;
 
     const q = await fetchItemPrice(item);
-    if (q) { cache[label] = q; savePriceCache(cache); }
+    if (q) { cache[label] = q; savePriceEntry(label, q); }
+    if (q?.biTicker && !item.ticker) {         // elementi BI aggiunti senza ticker: completa (rilegge la lista: niente sovrascritture)
+      const l = loadWatchlist(), it = l.find(x => wlKey(x) === label);
+      if (it && !it.ticker) { it.ticker = q.biTicker; saveWatchlist(l); }
+    }
     if (i < toFetch.length - 1) await new Promise(r => setTimeout(r, 500));
   }
   if (toFetch.length) renderWatchlist();
@@ -3294,7 +3306,9 @@ function renderWatchlist() {
     const refBadge = q?.priceSource === 'riferimento' ? ' <span class="wl-src" title="Nessun contratto oggi: prezzo di riferimento">rif.</span>' : '';
     const tickerCell = item.yahoo
       ? `<strong>${escHtml(item.yahoo)}</strong>${pfBadge}`
-      : `<span style="color:${isCert?'#b794f4':'#e2e8f0'};font-weight:700;font-size:0.78rem;font-family:monospace">${escHtml(item.isin)}</span>${biBadge}${pfBadge}`;
+      : item.ticker
+        ? `<strong style="color:${isCert?'#b794f4':'inherit'}">${escHtml(item.ticker)}</strong>${biBadge}${pfBadge}<br><span style="font-size:.62rem;color:#4a5568;font-family:monospace">${escHtml(item.isin)}</span>`
+        : `<span style="color:${isCert?'#b794f4':'#e2e8f0'};font-weight:700;font-size:0.78rem;font-family:monospace">${escHtml(item.isin)}</span>${biBadge}${pfBadge}`;
 
     const k = jsAttr(key);
     return `<tr>
@@ -3378,7 +3392,7 @@ function openWatchlistModal(key) {
 
   document.getElementById('tickerModalContent').innerHTML = `
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap">
-      <span class="ticker-badge" style="font-size:1rem;padding:4px 10px">${escHtml(item.yahoo || item.isin)}</span>
+      <span class="ticker-badge" style="font-size:1rem;padding:4px 10px">${escHtml(item.yahoo || item.ticker || item.isin)}</span>
       <div style="flex:1;min-width:0">
         <div style="font-weight:700;color:#e2e8f0">${escHtml(item.name || key)}</div>
         <div style="font-size:0.72rem;color:#718096;margin-top:2px">
@@ -3386,7 +3400,7 @@ function openWatchlistModal(key) {
           ${item.exchange ? ' · ' + escHtml(item.exchange) : ''}${ccy ? ' · ' + escHtml(ccy) : ''}
           <span style="margin-left:6px;background:#1e2332;border-radius:3px;padding:1px 5px;font-size:.65rem">WATCHLIST</span>
         </div>
-        ${isin && item.yahoo ? `<div style="font-size:.68rem;font-family:monospace;color:#4a5568;margin-top:2px">${escHtml(isin)}</div>` : ''}
+        ${isin && (item.yahoo || item.ticker) ? `<div style="font-size:.68rem;font-family:monospace;color:#4a5568;margin-top:2px">${escHtml(isin)}</div>` : ''}
       </div>
       <a href="${ext.url}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:4px;padding:5px 11px;background:#1e3a5f;border:1px solid #2b6cb0;border-radius:6px;color:#63b3ed;font-size:.75rem;text-decoration:none;white-space:nowrap">${ext.label}</a>
     </div>

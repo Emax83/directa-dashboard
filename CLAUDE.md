@@ -59,6 +59,7 @@ Calcola posizioni con metodo FIFO del prezzo medio.
 - Sequenziale, 500ms delay tra ticker
 - Cache localStorage 24h (`directa_prices_v1`)
 - `forceRefresh=true` → ignora cache (usato dal pulsante ↻ Aggiorna)
+- Scrittura cache **sempre per voce** con `savePriceEntry(key, q)` (rilegge e salva): portafoglio e watchlist aggiornano in parallelo, salvare una copia intera cancella i prezzi dell'altro. Stessa regola per `directa_divs_v1`.
 
 ---
 
@@ -69,7 +70,7 @@ Calcola posizioni con metodo FIFO del prezzo medio.
 | `directa_rows_v1` | movimenti serializzati (date come ISO string) |
 | `directa_meta_v1` | `{ savedAt, maxDate, rowCount }` |
 | `directa_prices_v1` | `{ yahooSym: { regularMarketPrice, regularMarketChange, regularMarketChangePercent, fetchedAt } }` |
-| `directa_watchlist_v1` | array watchlist `{ yahoo, isin, name, type, exchange, addedAt, priceAtAdd, divManual? }` |
+| `directa_watchlist_v1` | array watchlist `{ provider, yahoo, isin, ticker?, mic?, name, type, exchange, addedAt, priceAtAdd, divManual?, biInfo? }` |
 | `directa_divs_v1` | dividendi auto per simbolo Yahoo `{ freq, amount, currency, lastDate, count, src, fetchedAt }` (TTL 7 giorni) |
 
 Pulsante "Cancella dati" → svuota i dati dei movimenti; watchlist e dividendi restano.
@@ -163,6 +164,7 @@ Colonne: Ticker | Strumento | Tipo | Prezzo | Var. Oggi | Perf. | Div./Cedola | 
   Frequenza = intervallo **mediano** tra pagamenti (≤45g mensile, ≤120 trimestrale, ≤240 semestrale, altrimenti annuale).
   Importo annuo = somma ultimi N pagamenti (N = pagamenti/anno). Nessun pagamento negli ultimi 15 mesi → `NO`.
   Fallback: "Forward Dividend & Yield" dalla pagina quote (solo importo, frequenza `?`).
+- Elementi BI: `item.ticker` = "Codice Alfanumerico" della scheda (es. WBD, NEXI, RACE), mostrato al posto dell'ISIN; se manca viene completato al primo refresh prezzi.
 - Provider elemento (`item.provider`): `yahoo` | `bi` (Borsa Italiana, chiave cache `bi:ISIN`) | `bnp` (certificato). Elementi vecchi senza provider → dedotto.
 - Fonte dividendi (`wlDivSource`): `bi` per elementi BI non certificati e per simboli `.MI` con ISIN noto dal portafoglio; `yahoo` altrimenti; certificati solo manuale.
   Ricerca BI per ticker inaffidabile (ISP → obbligazioni): l'ISIN si ricava solo da elemento o portafoglio. Cache dividendi: `bi:ISIN` o simbolo Yahoo.
@@ -178,7 +180,7 @@ Colonne: Ticker | Strumento | Tipo | Prezzo | Var. Oggi | Perf. | Div./Cedola | 
 Scraping read-only, nessuna dipendenza, browser (`window.BorsaItaliana`) + Node. Trasporto iniettato:
 `const bi = BorsaItaliana.create({ fetchText: fetchTextProxy })`. Caricata in `index.html` dopo Chart.js; istanza globale `BI`.
 - `search(q, {types})` → `[{ name, isin, mic, type, url }]` (prima pagina risultati, deduplicati)
-- `getQuote(isin, {mic})` → prezzo, var%, ultimo contratto, fase, campi scheda (`fields`), ETF `dividendPolicy`/`fundCurrency`, certificati emittente/barriera/scadenza
+- `getQuote(isin, {mic})` → ticker (Codice Alfanumerico), prezzo, var%, ultimo contratto, fase, campi scheda (`fields`), ETF `dividendPolicy`/`fundCurrency`, certificati emittente/barriera/scadenza
 - `getDividends(isin|quote)` → `{ quote, dividends, summary }`; `summary = { freq, annualAmount, currency, lastExDate, next, specialsLastYear }`
 - URL chiave: `scheda.html?code={ISIN}` senza mic → redirect al mercato principale (MTAA / ETFP / SEDX).
   Dividendi azioni: `/borsa/quotazioni/azioni/elenco-completo-dividendi.html?isin=&mic=` (colonna **Tipo Dividendo**: straordinari esclusi da `annualAmount`).
