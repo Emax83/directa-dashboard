@@ -165,6 +165,10 @@ Colonne: Ticker | Strumento | Tipo | Prezzo | Var. Oggi | Perf. | Div./Cedola | 
   Importo annuo = somma ultimi N pagamenti (N = pagamenti/anno). Nessun pagamento negli ultimi 15 mesi → `NO`.
   Fallback: "Forward Dividend & Yield" dalla pagina quote (solo importo, frequenza `?`).
 - Elementi BI: `item.ticker` = "Codice Alfanumerico" della scheda (es. WBD, NEXI, RACE), mostrato al posto dell'ISIN; se manca viene completato al primo refresh prezzi.
+- Colonna Ticker: simbolo (Yahoo) o ticker BI in grassetto, **ISIN sotto** quando noto (elemento o portafoglio). Titoli esteri senza ISIN: niente seconda riga.
+- `resolveIsinBI(item)`: ISIN dei simboli `.MI` cercando su BI per nome (poi prime 3 parole, poi ticker) e accettando un candidato
+  **solo se** il "Codice Alfanumerico" della scheda = ticker senza `.MI`. Salvato in `item.isin`/`item.mic`; tentativo fallito ripetuto dopo 30 giorni (`isinCheckedAt`).
+- Prezzo Yahoo mancante per un `.MI` con ISIN noto → fallback prezzo Borsa Italiana (`via: 'bi'`).
 - Provider elemento (`item.provider`): `yahoo` | `bi` (Borsa Italiana, chiave cache `bi:ISIN`) | `bnp` (certificato). Elementi vecchi senza provider → dedotto.
 - Fonte dividendi (`wlDivSource`): `bi` per elementi BI non certificati e per simboli `.MI` con ISIN noto dal portafoglio; `yahoo` altrimenti; certificati solo manuale.
   Ricerca BI per ticker inaffidabile (ISP → obbligazioni): l'ISIN si ricava solo da elemento o portafoglio. Cache dividendi: `bi:ISIN` o simbolo Yahoo.

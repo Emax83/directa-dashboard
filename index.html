@@ -2804,7 +2804,16 @@ function wlYield(div, price, priceCcy) {
 // Prezzo di un elemento secondo il suo provider, nel formato della price cache
 async function fetchItemPrice(item) {
   const p = wlProvider(item);
-  if (p === 'yahoo') return scrapeSinglePrice(item.yahoo);
+  if (p === 'yahoo') {
+    const y = await scrapeSinglePrice(item.yahoo);
+    if (y || !BI || !/\.MI$/i.test(item.yahoo || '') || !wlIsin(item)) return y;
+    // Yahoo senza prezzo (es. 404 su alcuni ETF di Milano): ripiego su Borsa Italiana con l'ISIN noto
+    try {
+      const q = await BI.getQuote(wlIsin(item), { mic: item.mic || null });
+      return q.price == null ? null : { regularMarketPrice: q.price, regularMarketChange: null, regularMarketChangePercent: q.changePct,
+        priceSource: q.priceSource, lastTrade: q.lastTrade, phase: q.phase, via: 'bi', fetchedAt: new Date().toISOString() };
+    } catch(e) { return null; }
+  }
   if (p === 'bnp')   return scrapeBNPPrice(item.isin);
   if (p === 'bi' && BI) {
     try {
@@ -2820,6 +2829,48 @@ async function fetchItemPrice(item) {
     } catch(e) { return null; }
   }
   return null;
+}
+
+/** ISIN di un simbolo Yahoo di Milano (es. FCT.MI) cercato su Borsa Italiana.
+ *  La ricerca BI per ticker è inaffidabile (ISP → obbligazioni), quindi si cerca per nome e si accetta
+ *  un candidato SOLO se il "Codice Alfanumerico" della sua scheda coincide con il ticker senza .MI.
+ *  Ritorna { isin, mic } oppure null. */
+async function resolveIsinBI(item) {
+  if (!BI || !/\.MI$/i.test(item.yahoo || '')) return null;
+  const base  = item.yahoo.replace(/\.MI$/i, '').toUpperCase();
+  const words = String(item.name || '').trim().split(/\s+/);
+  const queries = [...new Set([item.name, words.slice(0, 3).join(' '), base].filter(q => q && q.trim()))];
+  const seen = new Set();
+  for (const q of queries) {
+    let cands = [];
+    try { cands = (await BI.search(q)).filter(r => BI_MAIN_MICS.includes(r.mic) && !seen.has(r.isin)); } catch(e) { return null; }
+    for (const r of cands.slice(0, 3)) {
+      seen.add(r.isin);
+      try {
+        const qt = await BI.getQuote(r.isin, { mic: r.mic });
+        if ((qt.ticker || '').toUpperCase() === base) return { isin: r.isin, mic: qt.mic };
+      } catch(e) {}
+    }
+  }
+  return null;
+}
+
+// Completa l'ISIN dei simboli .MI senza ISIN (né in portafoglio). Un tentativo fallito si ripete dopo 30 giorni.
+async function resolveWatchlistIsins(list) {
+  const todo = list.filter(x => wlProvider(x) === 'yahoo' && /\.MI$/i.test(x.yahoo || '') && !wlIsin(x) &&
+    (!x.isinCheckedAt || Date.now() - new Date(x.isinCheckedAt).getTime() > 30 * 86400000));
+  const stEl = document.getElementById('wlStatusText');
+  for (let i = 0; i < todo.length; i++) {
+    if (stEl) stEl.textContent = `ISIN ${i+1}/${todo.length} ${todo[i].yahoo}…`;
+    const r = await resolveIsinBI(todo[i]);
+    const l = loadWatchlist(), it = l.find(x => wlKey(x) === wlKey(todo[i]));   // rilegge: niente sovrascritture
+    if (it) {
+      it.isinCheckedAt = new Date().toISOString();
+      if (r) { it.isin = r.isin; it.mic = r.mic; todo[i].isin = r.isin; }
+      saveWatchlist(l);
+    }
+  }
+  return todo.length;
 }
 
 /** Dividendi da Borsa Italiana (storico con Tipo Dividendo: straordinari esclusi dall'importo annuo). */
@@ -3074,6 +3125,7 @@ async function wlAddItem(item) {
   document.getElementById('wlInput').value = '';
   renderWatchlist();
 
+  if (await resolveWatchlistIsins([item])) renderWatchlist();
   if (wlDivSource(item)) {
     await refreshDividends([item], true);
     renderWatchlist();
@@ -3119,7 +3171,9 @@ async function _fetchWatchlistPrices(list, forceRefresh) {
   }
   if (toFetch.length) renderWatchlist();
 
-  // Dividendi: cache settimanale, indipendente dal refresh prezzi
+  // ISIN dei simboli .MI (serve per ISIN in tabella e dividendi da Borsa Italiana), poi dividendi (cache settimanale)
+  const nIsin = await resolveWatchlistIsins(list);
+  if (nIsin) renderWatchlist();
   const nDiv = await refreshDividends(list);
 
   if (dot) dot.style.background = '#48bb78';
@@ -3305,7 +3359,7 @@ function renderWatchlist() {
     const biBadge = isBI ? '<span class="wl-src bi" title="Dati da Borsa Italiana">BI</span>' : '';
     const refBadge = q?.priceSource === 'riferimento' ? ' <span class="wl-src" title="Nessun contratto oggi: prezzo di riferimento">rif.</span>' : '';
     const tickerCell = item.yahoo
-      ? `<strong>${escHtml(item.yahoo)}</strong>${pfBadge}`
+      ? `<strong>${escHtml(item.yahoo)}</strong>${pfBadge}${wlIsin(item) ? `<br><span style="font-size:.62rem;color:#4a5568;font-family:monospace">${escHtml(wlIsin(item))}</span>` : ''}`
       : item.ticker
         ? `<strong style="color:${isCert?'#b794f4':'inherit'}">${escHtml(item.ticker)}</strong>${biBadge}${pfBadge}<br><span style="font-size:.62rem;color:#4a5568;font-family:monospace">${escHtml(item.isin)}</span>`
         : `<span style="color:${isCert?'#b794f4':'#e2e8f0'};font-weight:700;font-size:0.78rem;font-family:monospace">${escHtml(item.isin)}</span>${biBadge}${pfBadge}`;
