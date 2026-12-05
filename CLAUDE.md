@@ -198,6 +198,7 @@ Scraping read-only, nessuna dipendenza, browser (`window.BorsaItaliana`) + Node.
 - Aree 30% (target 5): "Globale" ripartito ~62% USA / 16% Europa / 10% Pacifico / 12% Emergenti
 - Settore/area `Altro` (ticker assente da TMETA) **escluso** dal calcolo e dichiarato; avviso se > 20%
 - Avvisi: singolo titolo > 10%, settore > 30%, Italia > 40%, certificati > 25%
+- La modale elenca i **ticker aperti assenti da TMETA** (ticker · ISIN · descrizione · peso), selezionabili per copia: è il modo per sapere cosa aggiungere
 Ricalcolato a ogni `renderTable(pm)`.
 
 ## Etichette grafici (plugin inline, nessuna dipendenza)
